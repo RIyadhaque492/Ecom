@@ -1,0 +1,13 @@
+{
+  "name": "velora-store",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Velora men's shirts store: static storefront + Node/SQLite backend (cart, checkout, payments, delivery tracking, admin API).",
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "start": "node --no-warnings server/index.js",
+    "dev": "PAYMENT_MOCK=1 node --no-warnings --watch server/index.js",
+    "admin:set": "node --no-warnings server/scripts/set-admin.js",
+    "test": "node --no-warnings --test test/e2e.test.js"
+  }
+}
