@@ -7,6 +7,10 @@ const fs = require('node:fs');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'velora-'));
 process.env.DB_FILE = path.join(tmp, 't.db');
+if (process.env.TEST_DB === 'pg') {            // run the whole suite against a real PostgreSQL server
+  process.env.DATABASE_URL = process.env.TEST_DATABASE_URL || 'postgres://postgres@127.0.0.1:5433/velora_test';
+  process.env.PG_DRIVER = process.env.TEST_PG_DRIVER || path.join(__dirname, 'pgwire.js');
+}
 process.env.PAYMENT_MOCK = '1';
 process.env.RATE_LIMIT_MULTIPLIER = '100';
 process.env.ADMIN_EMAIL = 'boss@velora.test';
@@ -16,8 +20,8 @@ delete process.env.NODE_ENV;
 
 const server = require('../server/index.js');
 let base;
-test.before(async () => { await new Promise((r) => server.listen(0, r)); base = `http://127.0.0.1:${server.address().port}`; });
-test.after(() => server.close());
+test.before(async () => { await server.ready; await new Promise((r) => server.listen(0, r)); base = `http://127.0.0.1:${server.address().port}`; });
+test.after(async () => { server.close(); await require('../server/db').close(); });
 
 class Client {
   constructor() { this.jar = {}; }
@@ -196,13 +200,13 @@ test('card via mock gateway: fail -> retry -> success; amount tampering rejected
   const payments = require('../server/services/payments');
   const r2 = await (async () => { const c3 = new Client(); await fillCart(c3); return c3.call('POST', '/api/checkout', { ...cust, payment: { method: 'card' } }); })();
   const tran = new URL(r2.json.redirectUrl).pathname.split('/').pop();
-  const o = payments.settleCard(tran, { ok: true, amount: 1, ref: 'x' });
+  const o = await payments.settleCard(tran, { ok: true, amount: 1, ref: 'x' });
   assert.equal(o.payment_status, 'failed');
 });
 
 test('stock: cannot oversell, cancel restores stock and coupon use', async () => {
-  const { db } = require('../server/db');
-  db.prepare("UPDATE products SET stock = 1 WHERE id = 'black-premium-cotton-shirt'").run();
+  const db = require('../server/db');
+  await db.run("UPDATE products SET stock = 1 WHERE id = 'black-premium-cotton-shirt'");
   const c = new Client();
   assert.equal((await c.call('POST', '/api/cart/items', { productId: 'black-premium-cotton-shirt', size: 'M', qty: 2 })).status, 400);
   await fillCart(c, [['black-premium-cotton-shirt', 'M', '', 1]]);
@@ -215,6 +219,18 @@ test('stock: cannot oversell, cancel restores stock and coupon use', async () =>
   const a = await adminClient();
   await a.call('POST', `/api/admin/orders/${r.json.orderNo}/status`, { status: 'Cancelled' });
   assert.equal(await adminStock('black-premium-cotton-shirt'), 1);
+});
+
+test('concurrency: two buyers racing for the last shirt -> exactly one order', async () => {
+  const db = require('../server/db');
+  await db.run("UPDATE products SET stock = 1 WHERE id = 'classic-white-oxford-shirt'");
+  const buyers = [new Client(), new Client(), new Client()];
+  for (const b of buyers) await fillCart(b);            // all three can add it (stock is only checked again at checkout)
+  const results = await Promise.all(buyers.map((b) => b.call('POST', '/api/checkout', { ...cust, payment: { method: 'cod' } })));
+  const statuses = results.map((r) => r.status).sort();
+  assert.deepEqual(statuses, [201, 400, 400], JSON.stringify(results.map((r) => r.json)));
+  assert.equal(await adminStock('classic-white-oxford-shirt'), 0, 'never negative');
+  await db.run("UPDATE products SET stock = 100 WHERE id = 'classic-white-oxford-shirt'");
 });
 
 test('courier webhook', async () => {
@@ -266,6 +282,6 @@ test('admin: auth, lists, dashboard, csv injection guard, coupons, static protec
 });
 
 async function adminStock(id) {
-  const { db } = require('../server/db');
-  return db.prepare('SELECT stock FROM products WHERE id = ?').get(id).stock;
+  const db = require('../server/db');
+  return (await db.one('SELECT stock FROM products WHERE id = $1', [id])).stock;
 }

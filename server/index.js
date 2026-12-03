@@ -3,7 +3,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const config = require('./config');
-require('./db');
+const db = require('./db');
 const auth = require('./lib/auth');
 const { HttpError, Router, sendJson, parseCookies } = require('./lib/http');
 
@@ -12,7 +12,8 @@ const adminRoutes = require('./routes/admin');
 const router = new Router();
 router.routes = [...storeRoutes.routes, ...adminRoutes.routes];
 
-auth.ensureAdmin();
+// Schema + seed data + first admin; the server only starts listening once this is done.
+const ready = db.init().then(() => auth.ensureAdmin());
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json',
@@ -37,7 +38,7 @@ function sameOriginOrExempt(req, pathname) {
   try { return new URL(origin).host === req.headers.host; } catch (_) { return false; }
 }
 
-function serveStatic(req, res, pathname) {
+async function serveStatic(req, res, pathname) {
   let rel = decodeURIComponent(pathname);
   if (rel.endsWith('/')) rel += 'index.html';
   const file = path.resolve(config.publicDir, '.' + rel);
@@ -46,7 +47,7 @@ function serveStatic(req, res, pathname) {
   if (segs.some((s) => s.startsWith('.'))) return notFound(res);
 
   // The admin UI is only served to a signed-in admin (login page and its assets excepted).
-  if (segs[0] === 'admin' && segs[1] !== 'login.html' && !auth.currentAdmin(req)) {
+  if (segs[0] === 'admin' && segs[1] !== 'login.html' && !(await auth.currentAdmin(req))) {
     res.writeHead(302, { Location: '/admin/login.html' }); return res.end();
   }
   let st;
@@ -75,7 +76,7 @@ const server = http.createServer(async (req, res) => {
     const isApi = pathname.startsWith('/api/') || pathname.startsWith('/pay/');
     if (!isApi) {
       if (!['GET', 'HEAD'].includes(req.method)) throw new HttpError(405, 'Method not allowed');
-      return serveStatic(req, res, pathname);
+      return await serveStatic(req, res, pathname);
     }
     if (!sameOriginOrExempt(req, pathname)) throw new HttpError(403, 'Cross-site request blocked');
     const m = router.match(req.method, pathname);
@@ -95,9 +96,12 @@ const server = http.createServer(async (req, res) => {
 server.requestTimeout = 30_000;
 server.headersTimeout = 15_000;
 if (require.main === module) {
-  server.listen(config.port, () => {
-    console.log(`Velora running on http://localhost:${config.port}   (admin: /admin/login.html)`);
-    if (config.prod && !config.baseUrl) console.warn('  [!] BASE_URL is not set - payment gateway callbacks need your public address.');
-  });
+  ready.then(() => {
+    server.listen(config.port, () => {
+      console.log(`Velora running on http://localhost:${config.port}   (admin: /admin/login.html)   database: ${db.isPg ? 'PostgreSQL' : 'SQLite'}`);
+      if (config.prod && !config.baseUrl) console.warn('  [!] BASE_URL is not set - payment gateway callbacks need your public address.');
+    });
+  }, (e) => { console.error('Could not start: database error:', e.message); process.exit(1); });
 }
+server.ready = ready;
 module.exports = server;

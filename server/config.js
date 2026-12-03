@@ -22,6 +22,8 @@ module.exports = {
   root,
   port: Number(env.PORT) || 3000,
   publicDir: path.join(root, 'public'),
+  // Neon / any PostgreSQL. When set, PostgreSQL is used; otherwise the local SQLite file below.
+  databaseUrl: env.DATABASE_URL || '',
   dbFile: env.DB_FILE || path.join(root, 'data', 'velora.db'),
   // Public address of the site, e.g. https://velora.com.bd (needed for payment-gateway callbacks).
   baseUrl: (env.BASE_URL || '').replace(/\/+$/, ''),

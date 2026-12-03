@@ -1,13 +1,25 @@
 # Velora — storefront + backend
 
-Static storefront (`public/`) served by a small Node server (`server/`) with a SQLite database.
-No `npm install` needed: it uses only Node 22.5+ built-ins.
+Static storefront (`public/`) served by a small Node server (`server/`).
+Database: **PostgreSQL / Neon** (set `DATABASE_URL`) or a local **SQLite** file (default, no setup).
+
+## Use Neon (PostgreSQL)
+1. Create a project at neon.tech. In the dashboard click **Connect**, tick **Connection pooling**, and copy the connection string.
+2. `npm install` (installs the `pg` driver).
+3. Put the string in `.env` as `DATABASE_URL=...` (see `.env.example`), or set it as an environment variable on your host.
+4. `npm start`. On first start the app creates all tables, the product catalogue, couriers, sample coupons and the admin account in Neon by itself.
+   Prefer to do it by hand? Paste `db/schema.postgres.sql` into Neon's **SQL Editor** and run it (safe to run again).
+
+Without `DATABASE_URL` it uses SQLite (`data/velora.db`), which needs a host with a persistent disk.
 
 ## Run
 ```
+npm install                     # only needed for Neon/PostgreSQL
 npm start                       # http://localhost:3000
 npm run dev                     # same, with the fake card page enabled for testing
-npm test                        # 9 end-to-end API tests
+npm test                        # 10 end-to-end API tests (SQLite)
+npm run test:pg                 # same tests against a real PostgreSQL (set TEST_DATABASE_URL)
+npm run db:schema               # regenerate db/schema.postgres.sql
 npm run admin:set -- you@x.com 'a-long-password'
 ```
 First start creates the admin (email/password from `ADMIN_EMAIL` / `ADMIN_PASSWORD`, or a random password printed once). Admin: `/admin/login.html`.
@@ -31,4 +43,4 @@ Copy `.env.example` to `.env` for production settings.
 - Replace `YOUR-USERNAME.github.io/YOUR-REPO` in the HTML head tags / sitemap with your domain.
 
 ## Deploy
-Any host that runs Node 22.5+ (VPS, Railway, Render…) with a persistent disk for `data/`. Put it behind HTTPS (Caddy/nginx), set `BASE_URL`, `TRUST_PROXY=1`, `NODE_ENV=production`. It will not run on GitHub Pages (static only). Back up `data/velora.db`.
+Any host that runs Node 22.5+ (VPS, Railway, Render…) with a persistent disk for `data/`. Put it behind HTTPS (Caddy/nginx), set `DATABASE_URL`, `BASE_URL`, `TRUST_PROXY=1`, `NODE_ENV=production`. It is a long-running Node server (it also runs background clean-up timers), so use Render, Railway, Fly.io or a VPS; it is **not** set up for Vercel/Netlify serverless functions and it will not run on GitHub Pages (static only). With Neon you don't need a persistent disk; with SQLite, back up `data/velora.db`.
