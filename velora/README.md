@@ -44,3 +44,15 @@ Copy `.env.example` to `.env` for production settings.
 
 ## Deploy
 Any host that runs Node 22.5+ (VPS, Railway, Render…) with a persistent disk for `data/`. Put it behind HTTPS (Caddy/nginx), set `DATABASE_URL`, `BASE_URL`, `TRUST_PROXY=1`, `NODE_ENV=production`. It is a long-running Node server (it also runs background clean-up timers), so use Render, Railway, Fly.io or a VPS; it is **not** set up for Vercel/Netlify serverless functions and it will not run on GitHub Pages (static only). With Neon you don't need a persistent disk; with SQLite, back up `data/velora.db`.
+
+## Deploy on Vercel
+
+1. Push the project to GitHub (never commit `.env`).
+2. Vercel -> Add New Project -> import the repo. No build command needed; leave the defaults.
+3. Project -> Settings -> Environment Variables: add `DATABASE_URL` (Neon pooled string), `NODE_ENV=production`,
+   `BASE_URL=https://<your-project>.vercel.app`, `TRUST_PROXY=1`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`,
+   `BKASH_NUMBER`, `NAGAD_NUMBER` (and `SSLCZ_*` if you use cards). Keep `PAYMENT_MOCK=0`.
+4. Deploy. Admin: `https://<your-project>.vercel.app/admin/login.html`.
+
+Vercel has no writable disk, so `DATABASE_URL` (Neon) is required there. `vercel.json` routes everything through `api/index.js`.
+To change the admin password later, run `npm run admin:set -- email newpassword` on your computer with the same `DATABASE_URL` in `.env`.

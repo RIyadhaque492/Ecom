@@ -111,7 +111,7 @@ if (isPg) {
   // PG_DRIVER lets the test-suite plug in a stand-in driver; production always uses the real `pg` package.
   const pg = require(process.env.PG_DRIVER || 'pg');
   if (pg.types) { pg.types.setTypeParser(20, Number); pg.types.setTypeParser(1700, Number); } // BIGINT / NUMERIC -> JS numbers
-  const pool = new pg.Pool({ connectionString: config.databaseUrl, max: 10, idleTimeoutMillis: 10_000, connectionTimeoutMillis: 15_000 });
+  const pool = new pg.Pool({ connectionString: config.databaseUrl, max: process.env.VERCEL ? 3 : 10, idleTimeoutMillis: 10_000, connectionTimeoutMillis: 15_000 });
   pool.on('error', (e) => console.error('[db] idle connection error:', e.message)); // Neon drops idle connections; don't crash
   base = makeExec((sql, params) => pool.query(sql, params));
   tx = async (fn) => {
